@@ -45,7 +45,7 @@
 </head>
 <body>
 <header>
-  <h1>時刻の読み取り 試作 v0.1</h1>
+  <h1>時刻の読み取り 試作 v0.2</h1>
   <span class="spacer"></span>
   <span class="seg"><button id="tabTest" class="on">テスト</button><button id="tabFree">自由に書く</button><button id="tabTrain">字を覚えさせる</button></span>
 </header>
@@ -99,6 +99,9 @@
   // =====================================================================
   const TR = (() => {
     const N = 32, P = Math.PI;
+    // 形の近さの目安(小さいほど近い)。数字は 0.75 くらいまで、数字でない字(名前など)は 0.8 以上になる(2026-12-20 に測定)
+    const NOT_DIGIT = 1.0;     // これより遠ければ「数字ではない」とみなし、そこで時刻を終える
+    const STRICT_NO_COLON = 0.8; // 「:」がない読み方は間違いやすいので、どの字もこれより近いときだけ認める
     const d2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
     function bbox(pts) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -257,6 +260,7 @@
             const hs = pick.slice(0, lo.h.length).map(p => p.d).join(''), ms = pick.slice(lo.h.length).map(p => p.d).join('') || '00';
             const h = +hs, m = +ms, h24 = to24(h);
             if (h24 < 0 || m > 59) return;
+            if (ci < 0 && pick.some(p => p.s > STRICT_NO_COLON)) return;
             let s = pick.reduce((a, p) => a + p.s, 0) + lo.pen;
             if (h24 < 16) s += 0.5;                                    // 夜の営業(16〜23時)を優先
             s += m === 0 ? 0 : m === 30 ? 0.05 : (m === 15 || m === 45) ? 0.15 : 0.4;   // よく使う分を優先
@@ -280,7 +284,11 @@
       const S = strokeList.map(s => s.map(p => [p[0], p[1]])).filter(s => s.length);
       if (!S.length) return null;
       const seg = segment(S);
-      const seq = seg.time.map(t => t.type === 'g' ? { ...t, cands: classify(t.idx.map(i => S[i])) } : t);
+      let seq = seg.time.map(t => t.type === 'g' ? { ...t, cands: classify(t.idx.map(i => S[i])) } : t);
+      // 数字でない字が出てきたら、そこで時刻を終える(先頭が数字でなければ「読めない」)
+      const cut = seq.findIndex(t => t.type === 'g' && t.cands[0].s > NOT_DIGIT);
+      if (cut >= 0) seq = seq.slice(0, cut);
+      if (!seq.length) return { seg, seq, best: null };
       const best = parse(seq);
       return { seg, seq, best };
     }
