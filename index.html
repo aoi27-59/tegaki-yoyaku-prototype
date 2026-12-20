@@ -51,31 +51,28 @@
 <body>
 <header>
   <h1>手書き予約帳</h1>
-  <span class="badge">試作 v0.2</span>
+  <span class="badge">試作 v0.3</span>
   <span class="badge">データはこの端末の中だけに保存されます</span>
   <span style="flex:1"></span>
-  <label style="margin:0">1日の席数</label>
-  <input id="capacity" type="number" min="1" style="width:90px;font-size:16px;padding:6px 8px">
+  <span class="badge">席:カウンター9席(C)・テーブル2卓(T1・T2)</span>
+  <label style="margin:0">1組の滞在時間(仮)</label>
+  <select id="stay" style="width:110px;font-size:16px;padding:6px 8px"><option value="90">1.5時間</option><option value="120">2時間</option><option value="150">2.5時間</option><option value="180">3時間</option></select>
 </header>
 
 <main>
   <div>
     <section>
       <h2>予約を書く</h2>
-      <div class="tabs">
-        <button id="tabA" class="on">方式A:欄ごとに書く</button>
-        <button id="tabB">方式B:1行で書く</button>
-      </div>
-
-      <div id="modeB" class="hidden">
-        <label>台帳のように1行で書いてください</label>
+      <div id="modeB">
+        <label>台帳のように1行で書いてください(日付は右のカレンダーで選んだ日に入ります)</label>
         <textarea id="freeText" placeholder="例)6:00 山田 080 1234 5678 ふぐコース 3名 C"></textarea>
-        <p class="hint">日付を書かないときは、上で選んでいる日に入ります。「6:00」のように11時より前の時刻は夜(18:00)として読みます。</p>
+        <p class="hint">「6:00」のように11時より前の時刻は夜(18:00)として読みます。席は C(カウンター)、T1・T2(テーブル)。</p>
         <p class="hint">Apple Pencil で枠の中に書くと文字に変わります。書いたら「読み取る」を押してください。</p>
         <button id="parseBtn" class="primary" style="margin-top:10px;width:100%">読み取る</button>
       </div>
 
       <div id="form">
+        <label style="margin-top:16px;font-weight:600;color:var(--ink)">読み取り結果(違っていたら直してください)</label>
         <div class="row">
           <div><label>日付</label><input id="fDate" type="date"></div>
           <div><label>時刻</label><input id="fTime" type="time" step="900"></div>
@@ -124,7 +121,7 @@
 </main>
 
 <footer>
-  試作の目的:①手書き(スクリブル)で日本語が正しく文字になるか ②方式Aと方式Bのどちらが使いやすいか、を確かめること。
+  試作の目的:手書き(スクリブル)で日本語が正しく文字になるか、台帳と同じ書き方で正しく読み取れるかを確かめること。
   気づいたこと(読み間違えた字、書きにくかった欄など)はメモして共有してください。
 </footer>
 
@@ -147,17 +144,15 @@
     ({'．':'.','：':':','－':'-','‐':'-','／':'/'})[c] || String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     .replace(/(\d)[ー―](?=\d)/g, '$1-');
 
-  $('capacity').value = state.capacity;
-  $('capacity').onchange = () => { state.capacity = Math.max(1, parseInt($('capacity').value) || 30); save(); render(); };
+  // 席の決まり(お店に確認済み):カウンターは合計9人まで、テーブルは1卓1組
+  const COUNTER = 9, TABLES = ['T1', 'T2'];
+  state.stay = state.stay || 120;
+  $('stay').value = state.stay;
+  $('stay').onchange = () => { state.stay = +$('stay').value; save(); };
+  const mins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const overlap = (a, b) => Math.abs(mins(a) - mins(b)) < state.stay;
   $('fDate').value = selected;
 
-  function setMode(b) {
-    $('modeB').classList.toggle('hidden', !b);
-    $('tabA').classList.toggle('on', !b);
-    $('tabB').classList.toggle('on', b);
-  }
-  $('tabA').onclick = () => setMode(false);
-  $('tabB').onclick = () => setMode(true);
 
   function showMsg(el, text, kind) { el.textContent = text; el.className = 'msg ' + (text ? kind : ''); }
 
@@ -189,13 +184,18 @@
     if ((m = take(/(\d{1,3})\s*(?:名|人)/))) out.count = m[1];
     if ((m = take(/(\S*)\s*コース/))) out.course = (m[1] + 'コース').trim();
     // 席:C(カウンター)、T1(テーブル1)、個室 など。記号は大文字にそろえる
-    if ((m = take(/(?:^|\s)([CcＣｃTtＴｔ]\s*\d{0,2}|個室\s*\d*|カウンター)(?=\s|$)/))) out.seat = toHalf(m[1]).replace(/[Ｃｃ]/, 'C').replace(/[Ｔｔ]/, 'T').replace(/\s/g, '').toUpperCase();
+    if ((m = take(/(?:^|\s)([CcＣｃTtＴｔ]\s*\d{0,2}|個室\s*\d*|カウンター|テーブル\s*\d*)(?=\s|$)/))) out.seat = normSeat(m[1]);
     const words = s.split(' ').filter(Boolean);
     if (words.length) {
       out.name = words.shift().replace(/様$|さま$|さん$/, '');
       if (words.length) out.memo = words.join(' ');
     }
     return out;
+  }
+
+  function normSeat(v) {
+    v = toHalf(v || '').replace(/\s/g, '').replace(/[Ｃｃ]/, 'C').replace(/[Ｔｔ]/, 'T').toUpperCase();
+    return v.replace(/^カウンター$/, 'C').replace(/^テーブル/, 'T');
   }
 
   $('parseBtn').onclick = () => {
@@ -218,8 +218,7 @@
       date: $('fDate').value, time: $('fTime').value,
       name: $('fName').value.trim(), count: parseInt(toHalf($('fCount').value)) || 0,
       tel: toHalf($('fTel').value).trim(), memo: $('fMemo').value.trim(),
-      course: $('fCourse').value.trim(), seat: toHalf($('fSeat').value).trim().toUpperCase(),
-      method: $('modeB').classList.contains('hidden') ? 'A' : 'B', status: 'ok'
+      course: $('fCourse').value.trim(), seat: normSeat($('fSeat').value), status: 'ok'
     };
     const missing = [!item.date && '日付', !item.time && '時刻', !item.name && 'お名前', !item.count && '人数'].filter(Boolean);
     if (missing.length) return showMsg($('msg'), `入っていない項目があります:${missing.join('、')}`, 'warn');
@@ -231,12 +230,16 @@
       `${esc(item.name)} 様 ${item.count}名` + (item.seat ? ` 席:${esc(item.seat)}` : '') + '<br>' +
       (item.course ? `${esc(item.course)}<br>` : '') +
       (item.tel ? `☎ ${esc(item.tel)}<br>` : '') + (item.memo ? `メモ:${esc(item.memo)}` : '');
-    const used = dayItems(item.date).reduce((a, x) => a + x.count, 0);
     const warns = [];
-    if (used + item.count > state.capacity) warns.push(`この日は ${used}名 入っていて、登録すると席数(${state.capacity})を超えます。`);
     if (d < new Date(today.getFullYear(), today.getMonth(), today.getDate())) warns.push('過去の日付です。');
-    const clash = item.seat && dayItems(item.date).find(x => x.seat === item.seat && x.time === item.time);
-    if (clash) warns.push(`同じ時刻に席「${item.seat}」は ${clash.name} 様で使われています。`);
+    const near = dayItems(item.date).filter(x => x.seat === item.seat && overlap(x.time, item.time));
+    if (!item.seat) warns.push('席が決まっていません。');
+    else if (item.seat === 'C') {
+      const used = near.reduce((a, x) => a + x.count, 0);
+      if (used + item.count > COUNTER) warns.push(`カウンターはこの時間に ${used}名 入っていて、9席を超えます。`);
+    } else if (TABLES.includes(item.seat)) {
+      if (near.length) warns.push(`${item.seat} はこの時間、${near.map(x => x.time + ' ' + x.name + ' 様').join('、')}で使われています。`);
+    } else warns.push(`席「${item.seat}」はありません(C、T1、T2 のどれか)。`);
     showMsg($('confirmWarn'), warns.join(' '), 'warn');
     $('confirm').classList.remove('hidden'); $('checkBtn').classList.add('hidden');
   };
@@ -270,13 +273,14 @@
     $('dayTitle').textContent = `${sd.getMonth() + 1}月${sd.getDate()}日(${'日月火水木金土'[sd.getDay()]})の予約`;
     const all = state.items.filter(x => x.date === selected).sort((a, b) => a.time.localeCompare(b.time));
     const ppl = dayItems(selected).reduce((a, x) => a + x.count, 0);
-    $('daySum').textContent = `${dayItems(selected).length}組 ${ppl}名 / 席数 ${state.capacity}`;
+    const by = k => dayItems(selected).filter(x => x.seat === k);
+    $('daySum').textContent = `${dayItems(selected).length}組 ${ppl}名(カウンター ${by('C').reduce((a, x) => a + x.count, 0)}名・T1 ${by('T1').length}組・T2 ${by('T2').length}組)`;
     $('dayList').innerHTML = all.length ? '' : '<p class="sum">予約はまだありません</p>';
     all.forEach(x => {
       const row = document.createElement('div'); row.className = 'item' + (x.status === 'cancel' ? ' cancel' : '');
       row.innerHTML = `<div class="t">${x.time}</div><div><div>${esc(x.name)} 様 ${x.count}名` +
         (x.seat ? ` <b>${esc(x.seat)}</b>` : '') + (x.course ? ` ${esc(x.course)}` : '') + `</div>` +
-        `<div class="sub">${esc([x.tel, x.memo].filter(Boolean).join(' / '))}(方式${x.method})</div></div>`;
+        `<div class="sub">${esc([x.tel, x.memo].filter(Boolean).join(' / '))}</div></div>`;
       const btn = document.createElement('button'); btn.className = 'small';
       btn.textContent = x.status === 'ok' ? 'キャンセル' : '戻す';
       btn.onclick = () => { x.status = x.status === 'ok' ? 'cancel' : 'ok'; save(); render(); };
