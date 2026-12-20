@@ -51,12 +51,11 @@
 <body>
 <header>
   <h1>手書き予約帳</h1>
-  <span class="badge">試作 v0.3</span>
+  <span class="badge">試作 v0.4</span>
   <span class="badge">データはこの端末の中だけに保存されます</span>
   <span style="flex:1"></span>
   <span class="badge">席:カウンター9席(C)・テーブル2卓(T1・T2)</span>
-  <label style="margin:0">1組の滞在時間(仮)</label>
-  <select id="stay" style="width:110px;font-size:16px;padding:6px 8px"><option value="90">1.5時間</option><option value="120">2時間</option><option value="150">2.5時間</option><option value="180">3時間</option></select>
+
 </header>
 
 <main>
@@ -66,7 +65,7 @@
       <div id="modeB">
         <label>台帳のように1行で書いてください(日付は右のカレンダーで選んだ日に入ります)</label>
         <textarea id="freeText" placeholder="例)6:00 山田 080 1234 5678 ふぐコース 3名 C"></textarea>
-        <p class="hint">「6:00」のように11時より前の時刻は夜(18:00)として読みます。席は C(カウンター)、T1・T2(テーブル)。</p>
+        <p class="hint">「6:00」のように11時より前の時刻は夜(18:00)として読みます。席は C(カウンター)、T1・T2(テーブル)。「○○コース」と書くとコース欄に入ります。それ以外の言葉はメモ欄に入るので、必要なら直してください。</p>
         <p class="hint">Apple Pencil で枠の中に書くと文字に変わります。書いたら「読み取る」を押してください。</p>
         <button id="parseBtn" class="primary" style="margin-top:10px;width:100%">読み取る</button>
       </div>
@@ -84,7 +83,7 @@
           <div><label>電話番号(手書き)</label><input id="fTel" type="text" inputmode="tel" autocomplete="off" placeholder="090-…"></div>
         </div>
         <div class="row">
-          <div><label>コース(手書き)</label><input id="fCourse" type="text" autocomplete="off" placeholder="例)ふぐコース"></div>
+          <div><label>コース(手書き)</label><input id="fCourse" type="text" autocomplete="off" placeholder="例)ふぐコース(自由に書く)"></div>
           <div><label>席(手書き)</label><input id="fSeat" type="text" autocomplete="off" placeholder="例)C、T1"></div>
         </div>
         <label>メモ(手書き)</label>
@@ -144,13 +143,7 @@
     ({'．':'.','：':':','－':'-','‐':'-','／':'/'})[c] || String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
     .replace(/(\d)[ー―](?=\d)/g, '$1-');
 
-  // 席の決まり(お店に確認済み):カウンターは合計9人まで、テーブルは1卓1組
-  const COUNTER = 9, TABLES = ['T1', 'T2'];
-  state.stay = state.stay || 120;
-  $('stay').value = state.stay;
-  $('stay').onchange = () => { state.stay = +$('stay').value; save(); };
-  const mins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
-  const overlap = (a, b) => Math.abs(mins(a) - mins(b)) < state.stay;
+  // 席の人数管理(定員・重なりの警告)は将来の機能。今は席を記録するだけ
   $('fDate').value = selected;
 
 
@@ -232,14 +225,7 @@
       (item.tel ? `☎ ${esc(item.tel)}<br>` : '') + (item.memo ? `メモ:${esc(item.memo)}` : '');
     const warns = [];
     if (d < new Date(today.getFullYear(), today.getMonth(), today.getDate())) warns.push('過去の日付です。');
-    const near = dayItems(item.date).filter(x => x.seat === item.seat && overlap(x.time, item.time));
-    if (!item.seat) warns.push('席が決まっていません。');
-    else if (item.seat === 'C') {
-      const used = near.reduce((a, x) => a + x.count, 0);
-      if (used + item.count > COUNTER) warns.push(`カウンターはこの時間に ${used}名 入っていて、9席を超えます。`);
-    } else if (TABLES.includes(item.seat)) {
-      if (near.length) warns.push(`${item.seat} はこの時間、${near.map(x => x.time + ' ' + x.name + ' 様').join('、')}で使われています。`);
-    } else warns.push(`席「${item.seat}」はありません(C、T1、T2 のどれか)。`);
+
     showMsg($('confirmWarn'), warns.join(' '), 'warn');
     $('confirm').classList.remove('hidden'); $('checkBtn').classList.add('hidden');
   };
